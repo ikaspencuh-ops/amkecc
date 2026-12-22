@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AM ke CapCut</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#111;color:#eee;max-width:700px;margin:auto}
+textarea,input,button{width:100%;box-sizing:border-box;margin:6px 0;padding:10px;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee;font-size:15px}
+button{background:#2563eb;border:0;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}
+td,th{border:1px solid #333;padding:5px;text-align:right}
+.box{overflow-x:auto}small{color:#aaa}
+</style></head><body>
+<h2>Preset Alight Motion → CapCut</h2>
+<small>Pilih file XML dari AM atau tempel isinya. File diproses di HP Anda, tidak dikirim ke mana pun.</small>
+<input type="file" id="f" accept=".xml,text/xml">
+<textarea id="x" rows="6" placeholder="Tempel XML di sini"></textarea>
+<button id="go">Konversi</button>
+<button id="cp">Salin hasil</button>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);
+let teks='';
+$('f').onchange=async e=>{const file=e.target.files[0];if(file){$('x').value=await file.text();run()}};
+$('go').onclick=run;
+$('cp').onclick=async()=>{try{if(window.Android)Android.copy(teks);else await navigator.clipboard.writeText(teks);alert('Tersalin')}catch(e){alert('Gagal menyalin')}};
+
+const nums=s=>s.split(',').map(Number);
+function track(tf,name,def){
+  const el=tf.querySelector(':scope > '+name);
+  if(!el)return{def,kf:[]};
+  const kf=[...el.querySelectorAll(':scope > kf')].map(k=>({t:+k.getAttribute('t'),v:nums(k.getAttribute('v'))})).sort((a,b)=>a.t-b.t);
+  return{def:el.hasAttribute('value')?nums(el.getAttribute('value')):def,kf};
+}
+function at(tr,t){
+  const k=tr.kf;
+  if(!k.length)return tr.def;
+  if(t<=k[0].t)return k[0].v;
+  for(let i=1;i<k.length;i++)if(t<=k[i].t){
+    const a=k[i-1],b=k[i],r=(t-a.t)/(b.t-a.t||1);
+    return a.v.map((v,j)=>v+(b.v[j]-v)*r);
+  }
+  return k[k.length-1].v;
+}
+function run(){
+  const out=$('out');out.textContent='';teks='';
+  const doc=new DOMParser().parseFromString($('x').value.trim(),'text/xml');
+  const scene=doc.querySelector('scene');
+  if(!scene||doc.querySelector('parsererror')){out.textContent='XML tidak terbaca. Pastikan file ekspor dari Alight Motion.';return}
+  const W=+scene.getAttribute('width'),H=+scene.getAttribute('height');
+  const add=(tag,txt)=>{const e=document.createElement(tag);e.textContent=txt;out.appendChild(e);return e};
+  const line=s=>teks+=s+'\n';
+  let n=0;
+  for(const tf of doc.querySelectorAll('transform')){
+    const layer=tf.parentElement;n++;
+    const name=layer.getAttribute('label')||layer.tagName+' '+n;
+    const start=+layer.getAttribute('startTime')||0,end=+layer.getAttribute('endTime')||0;
+    const P=track(tf,'location',[W/2,H/2,0]),S=track(tf,'scale',[1,1]),R=track(tf,'rotation',[0]),O=track(tf,'opacity',[1]);
+    const times=[...new Set([0,...[P,S,R,O].flatMap(a=>a.kf.map(k=>k.t))])].sort((a,b)=>a-b);
+    add('h3',name);line('== '+name+' ==');
+    const box=add('div','');box.className='box';
+    const table=box.appendChild(document.createElement('table'));
+    const row=(cells,tag)=>{const tr=table.insertRow();cells.forEach(c=>{const td=document.createElement(tag);td.textContent=c;tr.appendChild(td)});line(cells.join(' | '))};
+    row(['Detik','X','Y','Skala %','Putar °','Opacity %'],'th');
+    for(const t of times){
+      const p=at(P,t),s=at(S,t);
+      const skala=Math.abs(s[0]-s[1])<0.001?Math.round(s[0]*100):Math.round(s[0]*100)+'×'+Math.round(s[1]*100);
+      row([((start+t*(end-start))/1000).toFixed(2),Math.round(p[0]-W/2),Math.round(H/2-p[1]),skala,+at(R,t)[0].toFixed(1),Math.round(at(O,t)[0]*100)],'td');
+    }
+    const fx=[...layer.querySelectorAll(':scope > effect')].map(e=>(e.getAttribute('id')||'?').split('.').pop());
+    if(fx.length){const s='Efek AM (cari yang mirip di CapCut): '+fx.join(', ');add('p',s);line(s)}
+  }
+  if(!n)out.textContent='Tidak ada layer yang bisa dibaca.';
+  else add('small','X/Y dihitung dari tengah layar (kanvas '+W+'×'+H+'). Kurva easing tidak ikut: atur manual di CapCut.');
+}
+</script></body></html>
